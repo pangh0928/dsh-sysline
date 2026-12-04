@@ -1,6 +1,6 @@
 {
   "name": "dsh-sysline",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Show this machine's live CPU, memory and temperature beside the DSH composer status line, each metric tinted, with a detail panel on click.",
   "type": "module",
   "license": "MIT",

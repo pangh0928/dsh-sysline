@@ -286,6 +286,20 @@ function sendJson(res, status, payload) {
   res.end(body)
 }
 
+/** 只放行本机回环请求：先看 peer 地址，再核对 Host 头，防止 DNS rebinding。 */
+function isLoopbackRequest(req) {
+  const address = req.socket && req.socket.remoteAddress
+  if (address !== '127.0.0.1' && address !== '::1' && address !== '::ffff:127.0.0.1') return false
+  const host = req.headers && req.headers.host
+  if (!host) return true
+  try {
+    const hostname = new URL(`http://${host}`).hostname
+    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]' || hostname === '::1'
+  } catch {
+    return false
+  }
+}
+
 /** 组装一次完整采样；CPU 率取上次调用以来的平均值。 */
 function sample(cpuState, thermal) {
   const now = Date.now()
@@ -343,7 +357,14 @@ export function apply(ctx) {
   ctx.effect(() => web.register({
     kind: 'exact',
     path: ROUTE,
+    // 0.2.2-rc.6 起宿主给路由加了登录门：状态行是只读本机数据，显式声明匿名，
+    // 旧宿主忽略这个字段，行为不变。真正的防线是下面的回环校验。
+    auth: 'anonymous',
     handler(req, res) {
+      if (!isLoopbackRequest(req)) {
+        sendJson(res, 403, { error: 'forbidden', message: 'loopback only' })
+        return
+      }
       if (req.method !== 'GET') {
         sendJson(res, 405, { error: 'method not allowed' })
         return
