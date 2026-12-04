@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "System Monitor",
+    "description": "Live CPU, memory and temperature beside the composer status line, each metric tinted, with a detail panel that opens upward on click."
+  }
+}
