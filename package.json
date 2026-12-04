@@ -4,6 +4,18 @@
   "description": "Show this machine's live CPU, memory and temperature beside the DSH composer status line, each metric tinted, with a detail panel on click.",
   "type": "module",
   "license": "MIT",
+  "author": "pangh0928",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pangh0928/dsh-sysline.git"
+  },
+  "homepage": "https://github.com/pangh0928/dsh-sysline#readme",
+  "bugs": {
+    "url": "https://github.com/pangh0928/dsh-sysline/issues"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.1"
+  },
   "keywords": [
     "dsh-plugin",
     "dsh",
@@ -28,7 +40,9 @@
     "icon.svg",
     "README.md",
     "LICENSE",
-    "docs/statusline.png"
+    "screenshots.json",
+    "docs/statusline.png",
+    "assets/icon-512.png"
   ],
   "dsh": {
     "bundle": {
