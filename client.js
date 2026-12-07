@@ -16,7 +16,7 @@
  * Numbers come from the host half's read-only route
  * `/api/sysline/stats`; nothing is computed twice and nothing is
  * invented — a metric the host cannot read renders as "—" with the reason in
- * the tooltip. Poll every 2 s, pause while the page is hidden.
+ * the tooltip. Poll every 1 s, pause while the page is hidden.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-sysline',
@@ -27,9 +27,9 @@ window.__ModuleLoader__.load({
 
     const NS = 'dsh-sysline'
     const ROUTE = '/api/sysline/stats'
-    const POLL_MS = 2 * 1000
-    /** 90 samples at 2 s each = three minutes of history. */
-    const HISTORY = 90
+    const POLL_MS = 1 * 1000
+    /** 180 samples at 1 s each = three minutes of history. */
+    const HISTORY = 180
     const PANEL_ID = 'dsh-sysline-panel'
     const PANEL_WIDTH = 272
 
@@ -63,11 +63,11 @@ window.__ModuleLoader__.load({
         uptimeDays: '{d} 天 {h} 小时',
         uptimeHours: '{h} 小时 {m} 分',
         uptimeMinutes: '{m} 分钟',
-        hint: '每 2 秒自动刷新 · 点击指标收起',
+        hint: '每 1 秒自动刷新 · 点击指标收起',
         expandHint: '点击查看详情',
         cpuDetail: '{model} · {cores} 核',
         chart: '近 3 分钟',
-        chartCollecting: '正在采集曲线，约 6 秒后出现…',
+        chartCollecting: '正在采集曲线…',
         unavailable: '—',
       },
       en: {
@@ -91,11 +91,11 @@ window.__ModuleLoader__.load({
         uptimeDays: '{d} d {h} h',
         uptimeHours: '{h} h {m} m',
         uptimeMinutes: '{m} m',
-        hint: 'Auto-refresh every 2s · click the metrics to collapse',
+        hint: 'Auto-refresh every 1s · click the metrics to collapse',
         expandHint: 'Click for details',
         cpuDetail: '{model} · {cores} cores',
         chart: 'Last 3 minutes',
-        chartCollecting: 'Collecting samples, about 6 s…',
+        chartCollecting: 'Collecting samples…',
         unavailable: '—',
       },
     }

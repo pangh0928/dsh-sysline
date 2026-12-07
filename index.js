@@ -40,7 +40,7 @@ export const name = 'dsh-sysline'
  */
 export const inject = ['webServer']
 
-/** 统计数据路由；同源客户端每 2 秒轮询一次。 */
+/** 统计数据路由；同源客户端每 1 秒轮询一次。 */
 const ROUTE = '/api/sysline/stats'
 
 const IS_WINDOWS = process.platform === 'win32'
