@@ -24,11 +24,21 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
-/** 插件名（诊断用）。 */
+/**
+ * 插件名（诊断用）。
+ * @type {string}
+ */
 export const name = 'dsh-sysline'
 
-/** 不依赖任何其它服务；`webServer` 通过 `ctx.get` 可选获取。 */
-export const inject = []
+/**
+ * 依赖 `webServer` 服务：必须等它就绪后再注册路由。
+ *
+ * 早先写成 `ctx.get('webServer')` 可选读取时，宿主在打包/启动顺序变化后会
+ * 在服务尚未注册时调用 `apply`，于是路由被静默跳过，浏览器请求落到宿主
+ * `/api` 前缀的登录门卫上，得到 401（界面显示「—」）。
+ * @type {string[]}
+ */
+export const inject = ['webServer']
 
 /** 统计数据路由；同源客户端每 2 秒轮询一次。 */
 const ROUTE = '/api/sysline/stats'
@@ -351,8 +361,7 @@ export function apply(ctx) {
   // CPU 基线在插件装载时取一次，这样第一屏就有数字，而不是先显示一个「—」。
   const cpuState = { last: readCpuTotals() }
 
-  const web = typeof ctx.get === 'function' ? ctx.get('webServer') : undefined
-  if (!web) return
+  const web = ctx.webServer
 
   ctx.effect(() => web.register({
     kind: 'exact',

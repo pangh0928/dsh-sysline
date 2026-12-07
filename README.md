@@ -49,6 +49,18 @@ plugin_manager install_bundle  target = D:\workSpace\dsh-plugin\dsh-sysline
 - `thermal.ps1`：持续输出 `T|热区名|开尔文×10|被动限制` 行的采样脚本，由 Host 常驻拉起。
 - 没有构建步骤：改完 `client.js` 后 DSH 的客户端插件热更新会自动生效；改 Host 半边需要重载插件 / 重启 DSH。
 
-## License
+## 兼容性 / Compatibility
+
+- Host 半边声明 `inject: ['webServer']`，等宿主把 `webServer` 服务注册好之后才注册路由；客户端半边依赖两个槽位：`conversation.composer.dock`（状态行指标，order 2）和 `shell.overlay`（向上弹的详情面板，id `sysline.panel`，order 120），配色只读 `--dsw-alias-*` 主题变量。
+- 因此它只在 **Web GUI**（DSH 的浏览器界面，桌面端嵌的也是同一个页面）里有意义；纯终端 CLI 没有页面，插件不会加载。
+- DSH 大版本升级时，如果服务名或槽位名变了，状态行会先变空、再显示 `—`。**遇到这种情况请先把插件升到最新版**（`0.1.2` 及更早版本用可选的 `ctx.get('webServer')` 读取服务，宿主启动顺序一变就会静默跳过路由注册，也就是 `0.1.3` 修掉的问题）。
+- 排查顺序：`GET /api/sysline/stats` 是否 200 → `plugin_manager list_plugins` 里 `dsh-sysline` 是否 `enabled` 且 `active` → `cordis_inspect_query` 看 `conversation.composer.dock` 里 `sysline` 是否还在。
+
+<span></span>
+
+- The Host half declares `inject: ['webServer']`, so it waits for the service before registering the route; the Client half registers two slots, `conversation.composer.dock` (the metrics row) and `shell.overlay` (the detail panel), and reads only `--dsw-alias-*` theme tokens.
+- Release upgrades may rename services or slots; if the row goes blank, update the plugin first (`0.1.2` and earlier read the service with an optional `ctx.get` and silently skipped the route when the Host started the service later — fixed in `0.1.3`).
+
+
 
 [MIT](LICENSE) © 2026 pangh0928
