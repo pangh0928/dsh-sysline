@@ -4,14 +4,24 @@
  * Two cells, one idea: this machine's CPU use, memory use and temperature,
  * readable at a glance while you type.
  *
- *  - `conversation.composer.dock` — a compact row that sits beside the other
- *    ambient status entries under the composer: `● CPU 24% · ● 内存 77% ·
- *    ● 温度 73°C`. Each dot keeps its own hue while the metric is in range and
- *    turns red near its limit. Clicking the row highlights it (one shared
- *    chip) and opens the detail panel.
- *  - `shell.overlay` — the detail panel. It lives in the frame-wide floating
- *    layer because the docked composer clips fixed-position children; the
- *    panel anchors itself above the clicked row.
+ * The widget lives in one of two places, chosen from its right-click menu and
+ * remembered in `localStorage`:
+ *
+ *  - `dock` (default) — `conversation.composer.dock`, a compact row that sits
+ *    beside the other ambient status entries under the composer: `● CPU 24% ·
+ *    ● 内存 77% · ● 温度 73°C`. Each dot keeps its own hue while the metric is
+ *    in range and turns red near its limit. Clicking the row highlights it
+ *    (one shared chip) and opens the detail panel. Right-clicking it offers
+ *    "move to the side panel".
+ *  - `panel` — `conversation.session.panel.section`, a gauge dashboard inside
+ *    the host's session side panel, beside its built-in Environment and the
+ *    other sections. The row hides while the dashboard is shown, and the
+ *    dashboard's right-click menu offers the way back. The section keeps its
+ *    own id (`sysline`) and sits after the shipped sections, so it neither
+ *    replaces nor competes with them.
+ *  - `shell.overlay` — the detail panel of the docked row. It lives in the
+ *    frame-wide floating layer because the docked composer clips
+ *    fixed-position children; the panel anchors itself above the clicked row.
  *
  * Numbers come from the host half's read-only route
  * `/api/sysline/stats`; nothing is computed twice and nothing is
@@ -32,6 +42,12 @@ window.__ModuleLoader__.load({
     const HISTORY = 180
     const PANEL_ID = 'dsh-sysline-panel'
     const PANEL_WIDTH = 272
+    const PLACEMENT_KEY = 'dsh-sysline:placement:v1'
+    /** Right-click target family owned by this plugin alone. */
+    const MENU_TARGET = 'dsh-sysline'
+    const MENU_ID = 'dsh-sysline.placement'
+    const GAUGE_RADIUS = 25
+    const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS
 
     /** Series hues: readable on light and dark surfaces alike. */
     const SERIES_COLOR = { cpu: '#5b8def', mem: '#3fa675', temp: '#e08a2e' }
@@ -65,6 +81,13 @@ window.__ModuleLoader__.load({
         uptimeMinutes: '{m} 分钟',
         hint: '每 1 秒自动刷新 · 点击指标收起',
         expandHint: '点击查看详情',
+        rightClickHint: '右键可移到右侧面板',
+        moveToPanel: '移到右侧面板',
+        moveToDock: '移回输入框下方',
+        movedToPanel: '已移到右侧面板',
+        movedToDock: '已移回输入框下方',
+        undo: '撤销',
+        undoFailed: '移动失败',
         cpuDetail: '{model} · {cores} 核',
         chart: '近 3 分钟',
         chartCollecting: '正在采集曲线…',
@@ -93,6 +116,13 @@ window.__ModuleLoader__.load({
         uptimeMinutes: '{m} m',
         hint: 'Auto-refresh every 1s · click the metrics to collapse',
         expandHint: 'Click for details',
+        rightClickHint: 'Right-click to move to the side panel',
+        moveToPanel: 'Move to the side panel',
+        moveToDock: 'Move below the composer',
+        movedToPanel: 'Moved to the side panel',
+        movedToDock: 'Moved below the composer',
+        undo: 'Undo',
+        undoFailed: 'Could not move',
         cpuDetail: '{model} · {cores} cores',
         chart: 'Last 3 minutes',
         chartCollecting: 'Collecting samples…',
@@ -175,7 +205,7 @@ window.__ModuleLoader__.load({
       const points = props.points
       if (!Array.isArray(points) || points.length < 2) return null
       const width = 100
-      const height = 34
+      const height = typeof props.height === 'number' && props.height > 0 ? props.height : 34
       const padding = 2
       const plot = (index) => (index / (points.length - 1)) * width
       const y = (value) => padding + (1 - clampPercent(value) / 100) * (height - padding * 2)
@@ -211,7 +241,7 @@ window.__ModuleLoader__.load({
         preserveAspectRatio: 'none',
         role: 'img',
         'aria-label': props.label,
-        style: { display: 'block', width: '100%', height: 34, marginTop: 2 },
+        style: { display: 'block', width: '100%', height, marginTop: 2 },
       },
         h('line', {
           x1: 0, y1: height / 2, x2: width, y2: height / 2,
@@ -222,8 +252,19 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // One module-level store feeds both cells: the status row and the panel
-    // must never disagree, and only one poller should ever run per page.
+    /** Read the remembered placement; storage may be unavailable (private mode, tests). */
+    function readPlacement() {
+      try {
+        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(PLACEMENT_KEY) : null
+        return raw === 'panel' ? 'panel' : 'dock'
+      } catch {
+        return 'dock'
+      }
+    }
+
+    // One module-level store feeds every cell: the dock row, the detail panel
+    // and the side-panel dashboard must never disagree, and only one poller
+    // should ever run per page.
     const store = {
       phase: 'loading',
       data: null,
@@ -231,6 +272,9 @@ window.__ModuleLoader__.load({
       history: [],
       open: false,
       anchor: null,
+      placement: readPlacement(),
+      /** Host `contextMenus` service once the optional injection has it. */
+      menus: null,
       listeners: new Set(),
     }
 
@@ -241,6 +285,7 @@ window.__ModuleLoader__.load({
         error: store.error,
         open: store.open,
         anchor: store.anchor,
+        placement: store.placement,
         history: store.history.slice(),
       }
     }
@@ -259,6 +304,78 @@ window.__ModuleLoader__.load({
     function toggle(next) {
       store.open = next
       if (!next) store.anchor = null
+      emit()
+    }
+
+    /** Where the widget currently lives: `dock` below the composer or `panel` in the side panel. */
+    function currentPlacement() {
+      return store.placement
+    }
+
+    /**
+     * Switch placement from the context menu and confirm with the shared toast;
+     * its Undo action switches straight back.
+     */
+    function movePlacement(next) {
+      if (next !== 'panel' && next !== 'dock') return
+      if (store.placement === next) return
+      setPlacement(next)
+      const menus = store.menus
+      if (!menus || typeof menus.notify !== 'function') return
+      try {
+        menus.notify(next === 'panel' ? text('movedToPanel') : text('movedToDock'), true, {
+          label: text('undo'),
+          run: () => { movePlacement(next === 'panel' ? 'dock' : 'panel') },
+          failureLabel: text('undoFailed'),
+        })
+      } catch {
+        // A missing toast renderer must never undo the move itself.
+      }
+    }
+
+    /**
+     * Actions for the sysline-owned right-click target. Only the direction
+     * away from the surface that opened the menu is offered.
+     */
+    function resolvePlacementMenu(value) {
+      const from = value && value.from
+      if (from !== store.placement) return []
+      const to = store.placement === 'panel' ? 'dock' : 'panel'
+      return [{
+        id: to === 'panel' ? 'move-to-panel' : 'move-to-dock',
+        label: to === 'panel' ? text('moveToPanel') : text('moveToDock'),
+        run: () => { movePlacement(to) },
+      }]
+    }
+
+    /** Right-click bindings for one surface, or plain keyboard props on hosts without context menus. */
+    function menuTrigger(useContextMenu, from, handlers) {
+      const bindings = typeof useContextMenu === 'function' ? useContextMenu() : null
+      if (bindings && typeof bindings.getTriggerProps === 'function') {
+        return bindings.getTriggerProps({ kind: MENU_TARGET, value: { from } }, handlers)
+      }
+      return handlers || {}
+    }
+
+    /**
+     * Move the widget between the composer dock and the session side panel.
+     * Persist first: a storage that refuses writes still moves the widget for
+     * this page, it just cannot remember the choice.
+     */
+    function setPlacement(next) {
+      const value = next === 'panel' ? 'panel' : 'dock'
+      if (store.placement === value) return
+      store.placement = value
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(PLACEMENT_KEY, value)
+      } catch {
+        // Quota or privacy mode: the in-memory placement still applies.
+      }
+      // The docked detail panel is anchored to a row that is no longer there.
+      if (store.open) {
+        store.open = false
+        store.anchor = null
+      }
       emit()
     }
 
@@ -385,15 +502,21 @@ window.__ModuleLoader__.load({
       if (data) lines.push(text('updated', { time: timeOfDay(data.sampledAt) }))
       if (store.error) lines.push(text('error') + ': ' + store.error)
       lines.push(store.open ? text('hint') : text('expandHint'))
+      lines.push(text('rightClickHint'))
       return lines.filter(Boolean).join('\n')
     }
 
     /** The row that sits beside the other composer status entries. */
-    function MetricsRow() {
+    function MetricsRow(props) {
       const state = useSnapshot()
       const [hovered, setHovered] = React.useState(false)
       const derived = derive(state.data)
       const tooltip = tooltipFor(state.data, derived)
+      const trigger = menuTrigger(props && props.useContextMenu, 'dock')
+
+      // While the dashboard owns the readings, the dock keeps the slot's layout
+      // (and the other docked entries stay where they are) without drawing twice.
+      if (state.placement !== 'dock') return null
 
       const onToggle = (event) => {
         if (store.open) {
@@ -414,6 +537,8 @@ window.__ModuleLoader__.load({
       }
 
       const onKeyDown = (event) => {
+        if (trigger.onKeyDown) trigger.onKeyDown(event)
+        if (event.defaultPrevented) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           onToggle(event)
@@ -456,6 +581,7 @@ window.__ModuleLoader__.load({
         'aria-label': tooltip,
         'aria-expanded': state.open,
         'aria-controls': PANEL_ID,
+        onContextMenu: trigger.onContextMenu,
         onClick: onToggle,
         onKeyDown,
         onMouseEnter: () => setHovered(true),
@@ -501,6 +627,7 @@ window.__ModuleLoader__.load({
       }, [state.open])
 
       if (!state.open || !state.anchor) return null
+      if (state.placement !== 'dock') return null
       if (typeof window === 'undefined') return null
 
       const derived = derive(state.data)
@@ -650,6 +777,178 @@ window.__ModuleLoader__.load({
       }, children)
     }
 
+    /**
+     * One ring gauge: a track, the value arc in the metric's hue and the
+     * reading in the middle. Unknown values keep an empty track and a dash.
+     */
+    function Gauge(props) {
+      const row = props.row
+      const value = row.percent == null ? null : clampPercent(row.percent)
+      const fraction = value == null ? 0 : value / 100
+      const size = 64
+      const center = size / 2
+      return h('div', {
+        style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, minWidth: 0 },
+      },
+        h('div', {
+          role: 'img',
+          'aria-label': row.label + ' ' + row.value,
+          title: row.detail || row.value,
+          style: { position: 'relative', width: size, height: size, flex: '0 0 auto' },
+        },
+          h('svg', {
+            width: size, height: size, viewBox: '0 0 ' + size + ' ' + size,
+            'aria-hidden': 'true', style: { display: 'block', transform: 'rotate(-90deg)' },
+          },
+            h('circle', {
+              cx: center, cy: center, r: GAUGE_RADIUS, fill: 'none',
+              stroke: 'rgba(127,127,127,.18)', strokeWidth: 5,
+            }),
+            value == null
+              ? null
+              : h('circle', {
+                cx: center, cy: center, r: GAUGE_RADIUS, fill: 'none',
+                stroke: row.color, strokeWidth: 5, strokeLinecap: 'round',
+                strokeDasharray: (GAUGE_CIRCUMFERENCE * fraction).toFixed(2) + ' ' + GAUGE_CIRCUMFERENCE.toFixed(2),
+                style: { transition: 'stroke-dasharray .4s ease, stroke .2s ease' },
+              })),
+          h('span', {
+            style: {
+              position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontVariantNumeric: 'tabular-nums', fontWeight: 600,
+              fontSize: row.value.length > 4 ? 12 : 14, color: row.color,
+            },
+          }, row.value)),
+        h('span', {
+          style: { color: 'var(--dsw-alias-label-secondary, #666)', fontSize: 11, lineHeight: '15px' },
+        }, row.label))
+    }
+
+    /**
+     * The dashboard inside the host's session side panel. It owns the slot's
+     * section body only while the widget is placed here; otherwise it renders
+     * nothing so the panel hides the empty section and its title.
+     */
+    function SideDashboard(props) {
+      const state = useSnapshot()
+      const derived = derive(state.data)
+      const trigger = menuTrigger(props && props.useContextMenu, 'panel')
+
+      if (state.placement !== 'panel') return null
+
+      const detailStyle = { color: 'var(--dsw-alias-label-secondary, #666)', fontSize: 11, lineHeight: '17px', overflowWrap: 'anywhere' }
+      const children = []
+
+      children.push(h('div', {
+        key: 'gauges',
+        style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 6, padding: '4px 4px 6px' },
+      }, derived.rows.map((row) => h(Gauge, { key: row.key, row }))))
+
+      if (state.phase === 'error') {
+        children.push(h('div', {
+          key: 'error',
+          style: { fontSize: 11, lineHeight: '16px', color: ERROR_COLOR, padding: '0 4px' },
+        }, text('error') + (state.error ? ' · ' + state.error : '')))
+      }
+
+      if (derived.tempCelsius == null) {
+        children.push(h('div', {
+          key: 'temp-reason',
+          style: { fontSize: 11, lineHeight: '16px', color: IDLE_COLOR, padding: '0 4px' },
+        }, derived.tempReason))
+      }
+
+      children.push(h('div', {
+        key: 'chart',
+        style: { display: 'flex', flexDirection: 'column', gap: 2, padding: '4px 4px 0' },
+      },
+        h('div', {
+          key: 'legend',
+          style: { display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, lineHeight: '15px', color: IDLE_COLOR },
+        },
+        h('span', { key: 'label', style: { flex: '0 0 auto' } }, text('chart')),
+        ['cpu', 'mem', 'temp'].map((key) => h('span', {
+          key,
+          style: { display: 'inline-flex', alignItems: 'center', gap: 3 },
+        },
+        h('span', { style: { width: 6, height: 6, borderRadius: 3, background: SERIES_COLOR[key] } }),
+        h('span', null, key === 'cpu' ? text('cpu') : key === 'mem' ? text('memory') : text('temp'))))),
+        state.history.length > 1
+          ? h(HistoryChart, { points: state.history, label: text('chart'), height: 52 })
+          : h('div', {
+            key: 'chart-pending',
+            style: { fontSize: 11, lineHeight: '16px', color: IDLE_COLOR },
+          }, text('chartCollecting'))))
+
+      const details = []
+      if (derived.cpu) {
+        details.push(h('div', { key: 'cpu-detail', style: detailStyle },
+          text('cpuDetail', { model: derived.cpu.model || 'CPU', cores: derived.cpu.cores })))
+      }
+      if (derived.memory) {
+        details.push(h('div', { key: 'mem-detail', style: detailStyle },
+          text('memoryDetail', {
+            used: gigabytes(derived.memory.usedBytes),
+            total: gigabytes(derived.memory.totalBytes),
+            free: gigabytes(derived.memory.freeBytes),
+          })))
+      }
+      if (derived.tempCelsius != null && derived.temperature && derived.temperature.name) {
+        details.push(h('div', { key: 'temp-detail', style: detailStyle },
+          text('tempDetail', { name: derived.temperature.name, value: Math.round(derived.tempCelsius) })))
+      }
+      if (derived.cpu) {
+        details.push(h('div', { key: 'uptime', style: detailStyle },
+          text('uptimeValue', { value: uptimeText(state.data.uptimeSeconds) })))
+      }
+      if (details.length > 0) {
+        children.push(h('div', {
+          key: 'details',
+          style: { display: 'flex', flexDirection: 'column', gap: 2, padding: '6px 4px 0' },
+        }, details))
+      }
+
+      const stamp = state.data ? timeOfDay(state.data.sampledAt) : ''
+
+      return h('div', {
+        'data-dsh-sysline': 'dashboard',
+        role: 'group',
+        'aria-label': text('title'),
+        tabIndex: trigger.tabIndex,
+        onContextMenu: trigger.onContextMenu,
+        onKeyDown: trigger.onKeyDown,
+        style: {
+          boxSizing: 'border-box', width: '100%', minWidth: 0,
+          display: 'flex', flexDirection: 'column', gap: 2,
+          color: 'var(--dsw-alias-label-primary, #111)',
+          fontSize: 12, lineHeight: '18px', whiteSpace: 'normal',
+        },
+      },
+        children,
+        h('div', {
+          key: 'foot',
+          style: {
+            display: 'flex', alignItems: 'center', gap: 6, padding: '6px 4px 0',
+            fontSize: 11, lineHeight: '16px', color: IDLE_COLOR, fontVariantNumeric: 'tabular-nums',
+          },
+        },
+          stamp ? h('span', { key: 'stamp', style: { flex: '1 1 auto' } }, text('updated', { time: stamp })) : h('span', { key: 'stamp', style: { flex: '1 1 auto' } }, state.phase === 'loading' ? text('loading') : ''),
+          h('button', {
+            key: 'refresh',
+            type: 'button',
+            'aria-label': text('refresh'),
+            onClick: (event) => {
+              event.stopPropagation()
+              load()
+            },
+            style: {
+              flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+              width: 20, height: 20, padding: 0, border: 'none', borderRadius: 4,
+              background: 'transparent', cursor: 'pointer', color: IDLE_COLOR,
+            },
+          }, h(RefreshIcon))))
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
@@ -663,27 +962,88 @@ window.__ModuleLoader__.load({
           // A missing dictionary only degrades labels, never the metrics.
         }
 
-        if (typeof ctx.effect === 'function') ctx.effect(() => startPolling(), NS + ':composer-dock-polling')
+        if (typeof ctx.effect === 'function') ctx.effect(() => startPolling(), NS + ':polling')
 
-        // Ambient status entry under the composer, after the shipped ones.
-        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
-          name: 'conversation.composer.dock',
-          id: 'sysline',
-          order: 2,
-          locale: NS,
-          label: () => text('title'),
-        }, () => h(MetricsRow)))
+        // Right-click placement menu: a target family of our own, so the entry
+        // appears only on sysline's two surfaces and never in other menus.
+        // Injected optionally: hosts without the context-menu service keep the
+        // docked row and its detail panel unchanged.
+        const attachMenus = (menus) => {
+          if (!menus || typeof menus.register !== 'function') return undefined
+          store.menus = menus
+          let unregister = null
+          try {
+            unregister = menus.register({
+              id: MENU_ID,
+              target: MENU_TARGET,
+              order: 0,
+              resolve: (target) => resolvePlacementMenu(target),
+            })
+          } catch {
+            if (store.menus === menus) store.menus = null
+            return undefined
+          }
+          return () => {
+            if (store.menus === menus) store.menus = null
+            if (typeof unregister === 'function') unregister()
+          }
+        }
+        try {
+          if (typeof ctx.inject === 'function') {
+            ctx.inject(['contextMenus'], (sub) => {
+              const release = attachMenus(sub.contextMenus)
+              if (release && typeof sub.effect === 'function') {
+                sub.effect(() => release, NS + ':context-menu')
+              } else if (release && typeof ctx.effect === 'function') {
+                ctx.effect(() => release, NS + ':context-menu')
+              }
+            })
+          } else if (ctx.contextMenus) {
+            const release = attachMenus(ctx.contextMenus)
+            if (release && typeof ctx.effect === 'function') ctx.effect(() => release, NS + ':context-menu')
+          }
+        } catch {
+          // Without the menu service the row still opens its detail panel.
+        }
 
-        // The panel cannot live in the dock: the docked composer clips fixed
-        // overlays. The frame-wide floating layer is click-through and outside
-        // every scroll container, which is exactly what an anchored popover needs.
-        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-          name: 'shell.overlay',
-          id: 'sysline.panel',
-          order: 120,
-          locale: NS,
-          label: () => text('title'),
-        }, () => h(MonitorPanel)))
+        // A host without the side-panel section slot simply keeps the row docked.
+        try {
+          // Ambient status entry under the composer, after the shipped ones.
+          ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+            name: 'conversation.composer.dock',
+            id: 'sysline',
+            order: 2,
+            locale: NS,
+            label: () => text('title'),
+          }, (props) => h(MetricsRow, props)))
+
+          // The panel cannot live in the dock: the docked composer clips fixed
+          // overlays. The frame-wide floating layer is click-through and outside
+          // every scroll container, which is exactly what an anchored popover needs.
+          ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+            name: 'shell.overlay',
+            id: 'sysline.panel',
+            order: 120,
+            locale: NS,
+            label: () => text('title'),
+          }, () => h(MonitorPanel)))
+        } catch {
+          // Slot declarations are missing: the side dashboard still registers below.
+        }
+
+        // Dashboard section in the session side panel. Its own id and an order
+        // after the shipped sections keep Environment and dsh-context untouched.
+        try {
+          ctx.slots.inject('conversation.session.panel.section', () => ctx.slots.register({
+            name: 'conversation.session.panel.section',
+            id: 'sysline',
+            order: 20,
+            locale: NS,
+            label: () => text('title'),
+          }, (props) => h(SideDashboard, props)))
+        } catch {
+          // No side panel on this host: only the dock row is available.
+        }
       },
     }
   },

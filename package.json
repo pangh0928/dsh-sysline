@@ -1,7 +1,7 @@
 {
   "name": "dsh-sysline",
-  "version": "0.1.4",
-  "description": "Show this machine's live CPU, memory and temperature beside the DSH composer status line, each metric tinted, with a detail panel on click.",
+  "version": "1.0.0",
+  "description": "Show this machine's live CPU, memory and temperature beside the DSH composer status line, or move it with a right-click into a gauge dashboard in the session side panel.",
   "type": "module",
   "license": "MIT",
   "author": "pangh0928",
@@ -23,7 +23,9 @@
     "memory",
     "temperature",
     "statusline",
-    "monitor"
+    "monitor",
+    "dashboard",
+    "gauge"
   ],
   "exports": {
     ".": "./index.js",
@@ -39,9 +41,14 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "screenshots.json",
     "docs/preview.png",
+    "docs/screenshot-dock-menu.png",
+    "docs/screenshot-detail.png",
+    "docs/screenshot-panel.png",
+    "docs/screenshot-panel-menu.png",
     "assets/icon-512.png"
   ],
   "dsh": {
@@ -52,7 +59,8 @@
       "platform": "web",
       "immediately": true,
       "inject": [
-        "@deepseek-ai/dsh-client-ui-sidebar"
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-context-menu"
       ]
     }
   }

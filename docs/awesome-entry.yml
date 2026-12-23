@@ -3,6 +3,6 @@ url: https://github.com/pangh0928/dsh-sysline
 name: pangh0928/dsh-sysline
 category: ui
 description:
-  en: "Live CPU, memory and temperature in the DeepSeek Harness composer status line, one color per metric; click the row to highlight it and open an anchored panel with 3-minute curves that turn red at 85% / 85 °C."
-  zh: "把本机 CPU、内存、温度以三色点并排显示在 DSH 输入框下方的状态行，点击整行高亮并从上方弹出面板，含近 3 分钟曲线，85% / 85°C 变红。"
+  en: "Live CPU, memory and temperature in the DeepSeek Harness composer status line, one color per metric; click the row for a detail panel with 3-minute curves, or right-click it to move the readings into a ring-gauge dashboard in the session side panel."
+  zh: "把本机 CPU、内存、温度以三色点并排显示在 DSH 输入框下方，点击弹出含近 3 分钟曲线的详情面板；右键可移到右侧会话面板，以环形仪表盘查看同样的指标。"
 icon: https://raw.githubusercontent.com/pangh0928/dsh-sysline/main/assets/icon-512.png
